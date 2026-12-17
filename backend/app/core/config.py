@@ -13,18 +13,18 @@ class Settings(BaseSettings):
     NASA_EARTHDATA_USERNAME: str = ""
     NASA_EARTHDATA_PASSWORD: str = ""
 
-    # ── OpenRouter AI (Farmer Action Copilot) ────────────────────────────────
-    # Set OPENROUTER_API_KEY in backend/.env — NEVER commit real keys.
+    # ── Groq AI (Farmer Action Copilot) ──────────────────────────────────────
+    # Set GROQ_API_KEY in backend/.env — NEVER commit real keys.
     # Leave blank to use the rule-based fallback advisor.
-    OPENROUTER_API_KEY: str = ""
-    OPENROUTER_MODEL: str = "google/gemini-2.5-flash"
-    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
     # Maximum tokens the model may generate per response
-    OPENROUTER_MAX_TOKENS: int = 1800
-    # HTTP timeout for the OpenRouter request (seconds)
-    OPENROUTER_TIMEOUT_S: float = 60.0
+    GROQ_MAX_TOKENS: int = 800
+    # HTTP timeout for the Groq request (seconds)
+    GROQ_TIMEOUT_S: float = 30.0
     # Bounded retries for transient upstream 429 responses (not a request quota).
-    OPENROUTER_MAX_RETRIES: int = 2
+    GROQ_MAX_RETRIES: int = 2
 
     # CORS — add your Vercel / local frontend origin
     ALLOWED_ORIGINS: List[str] = [
