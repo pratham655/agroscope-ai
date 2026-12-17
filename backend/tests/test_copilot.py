@@ -1,13 +1,13 @@
 """
-Tests for the OpenRouter copilot integration.
+Tests for the Groq copilot integration.
 
 Covers:
   - Successful AI response path
   - Missing API key → rule-based fallback
   - Invalid / empty question → Pydantic validation error
-  - OpenRouter HTTP 401 → fallback with error reason
-  - OpenRouter HTTP 402 (credits exhausted) → fallback
-  - OpenRouter HTTP 429 (rate limited) → fallback
+  - Groq HTTP 401 → fallback with error reason
+  - Groq HTTP 402 (credits exhausted) → fallback
+  - Groq HTTP 429 (rate limited) → fallback
   - Network timeout → fallback
   - Non-2xx generic → fallback
   - Unexpected response shape → fallback
@@ -60,7 +60,7 @@ _GOOD_REPLY = "Based on NASA POWER data for Punjab, wheat is the top recommendat
 
 
 def _mock_or_response(content: str) -> httpx.Response:
-    """Build a fake 200 OpenRouter response."""
+    """Build a fake 200 Groq response."""
     body = {
         "choices": [{"message": {"content": content}}]
     }
@@ -70,23 +70,23 @@ def _mock_or_response(content: str) -> httpx.Response:
 # ---------------------------------------------------------------------------
 # openrouter service unit tests
 # ---------------------------------------------------------------------------
-class TestOpenRouterService:
+class TestGroqService:
 
     def test_is_configured_false_when_key_empty(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             assert or_service.is_configured() is False
 
     def test_is_configured_true_when_key_set(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             assert or_service.is_configured() is True
 
     def test_raises_key_missing_when_unconfigured(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
-            with pytest.raises(or_service.OpenRouterKeyMissingError):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
+            with pytest.raises(or_service.GroqKeyMissingError):
                 asyncio.run(or_service.openrouter_chat("hello"))
 
     def test_successful_response(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
@@ -95,74 +95,74 @@ class TestOpenRouterService:
                 result = asyncio.run(or_service.openrouter_chat("What crop should I plant?", _SAMPLE_CTX))
         assert result == _GOOD_REPLY
         request_payload = mock_client.post.call_args.kwargs["json"]
-        assert request_payload["max_tokens"] == 1800
+        assert request_payload["max_tokens"] == 800
 
     def test_timeout_raises_unavailable(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client.post = AsyncMock(side_effect=httpx.TimeoutException("timed out"))
             with patch("app.services.openrouter.httpx.AsyncClient", return_value=mock_client):
-                with pytest.raises(or_service.OpenRouterUnavailableError, match="timed out"):
+                with pytest.raises(or_service.GroqUnavailableError, match="timed out"):
                     asyncio.run(or_service.openrouter_chat("hello"))
 
     def test_http_401_raises_unavailable(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client.post = AsyncMock(return_value=httpx.Response(401, text="Unauthorized"))
             with patch("app.services.openrouter.httpx.AsyncClient", return_value=mock_client):
-                with pytest.raises(or_service.OpenRouterUnavailableError, match="401"):
+                with pytest.raises(or_service.GroqUnavailableError, match="401"):
                     asyncio.run(or_service.openrouter_chat("hello"))
 
     def test_http_402_raises_unavailable(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client.post = AsyncMock(return_value=httpx.Response(402, text="Payment Required"))
             with patch("app.services.openrouter.httpx.AsyncClient", return_value=mock_client):
-                with pytest.raises(or_service.OpenRouterUnavailableError, match="402"):
+                with pytest.raises(or_service.GroqUnavailableError, match="402"):
                     asyncio.run(or_service.openrouter_chat("hello"))
 
     def test_http_429_raises_unavailable(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client.post = AsyncMock(return_value=httpx.Response(429, text="Too Many Requests"))
             with patch("app.services.openrouter.httpx.AsyncClient", return_value=mock_client):
-                with pytest.raises(or_service.OpenRouterUnavailableError, match="429"):
+                with pytest.raises(or_service.GroqUnavailableError, match="429"):
                     asyncio.run(or_service.openrouter_chat("hello"))
 
     def test_non_2xx_raises_unavailable(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client.post = AsyncMock(return_value=httpx.Response(503, text="Service Unavailable"))
             with patch("app.services.openrouter.httpx.AsyncClient", return_value=mock_client):
-                with pytest.raises(or_service.OpenRouterUnavailableError, match="503"):
+                with pytest.raises(or_service.GroqUnavailableError, match="503"):
                     asyncio.run(or_service.openrouter_chat("hello"))
 
     def test_malformed_response_raises_unavailable(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             bad_body = httpx.Response(200, json={"unexpected": "shape"})
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client.post = AsyncMock(return_value=bad_body)
             with patch("app.services.openrouter.httpx.AsyncClient", return_value=mock_client):
-                with pytest.raises(or_service.OpenRouterUnavailableError, match="Unexpected"):
+                with pytest.raises(or_service.GroqUnavailableError, match="Unexpected"):
                     asyncio.run(or_service.openrouter_chat("hello"))
 
     def test_api_key_redacted_from_reply(self):
         """If the model somehow echoes the key, it must be stripped."""
         secret_key = "sk-or-secret-XYZ"
         leaky_reply = f"Here is your key: {secret_key}"
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", secret_key):
+        with patch.object(or_service.settings, "GROQ_API_KEY", secret_key):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
@@ -220,7 +220,7 @@ class TestOpenRouterService:
 class TestCopilotStatusEndpoint:
 
     def test_status_no_key(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = get_client().get("/api/copilot/status")
         assert resp.status_code == 200
         data = resp.json()
@@ -229,7 +229,7 @@ class TestCopilotStatusEndpoint:
         assert data["model"] is None
 
     def test_status_with_key(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             resp = get_client().get("/api/copilot/status")
         assert resp.status_code == 200
         data = resp.json()
@@ -256,7 +256,7 @@ class TestCopilotChatEndpoint:
 
     def test_short_question_is_accepted(self):
         """Short conversational messages such as 'hi' must pass request validation."""
-        with patch("app.api.copilot.openrouter_chat", side_effect=or_service.OpenRouterKeyMissingError()):
+        with patch("app.api.copilot.openrouter_chat", side_effect=or_service.GroqKeyMissingError()):
             resp = self._post("hi")
         assert resp.status_code == 200
         assert "reply" in resp.json()
@@ -274,7 +274,7 @@ class TestCopilotChatEndpoint:
         assert resp.status_code == 422
 
     def test_fallback_when_no_key(self):
-        with patch("app.api.copilot.openrouter_chat", side_effect=or_service.OpenRouterKeyMissingError()):
+        with patch("app.api.copilot.openrouter_chat", side_effect=or_service.GroqKeyMissingError()):
             resp = self._post("What crop should I plant?", _SAMPLE_CTX)
         assert resp.status_code == 200
         data = resp.json()
@@ -284,7 +284,7 @@ class TestCopilotChatEndpoint:
         assert "disclaimer" in data
 
     def test_successful_ai_response(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             with patch(
                 "app.api.copilot.openrouter_chat",
                 new=AsyncMock(return_value=_GOOD_REPLY),
@@ -298,10 +298,10 @@ class TestCopilotChatEndpoint:
         assert "sk-or-test-123" not in resp.text
 
     def test_api_error_returns_fallback_not_500(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             with patch(
                 "app.api.copilot.openrouter_chat",
-                new=AsyncMock(side_effect=or_service.OpenRouterUnavailableError("503 error")),
+                new=AsyncMock(side_effect=or_service.GroqUnavailableError("503 error")),
             ):
                 resp = self._post("Should I irrigate?", _SAMPLE_CTX)
         assert resp.status_code == 200
@@ -312,7 +312,7 @@ class TestCopilotChatEndpoint:
         assert "sk-or-test-123" not in resp.text
 
     def test_no_context_still_works(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post("Should I irrigate my field?")
         assert resp.status_code == 200
         data = resp.json()
@@ -320,7 +320,7 @@ class TestCopilotChatEndpoint:
         assert len(data["reply"]) > 20
 
     def test_disclaimer_always_present(self):
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post("What is the best fertiliser?")
         assert resp.status_code == 200
         assert "disclaimer" in resp.json()
@@ -328,7 +328,7 @@ class TestCopilotChatEndpoint:
     def test_key_never_in_response_body(self):
         """API key must never appear anywhere in any response."""
         secret = "sk-or-top-secret-ABCDEF"
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", secret):
+        with patch.object(or_service.settings, "GROQ_API_KEY", secret):
             with patch(
                 "app.api.copilot.openrouter_chat",
                 new=AsyncMock(return_value="Wheat is recommended."),
@@ -362,7 +362,7 @@ class TestCopilotChatEndpoint:
 
     def test_location_match_proceeds_normally(self):
         """Matching coordinates proceed without triggering mismatch block."""
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post(
                 question="What crop should I plant?",
                 ctx=_SAMPLE_CTX,  # Punjab context
@@ -379,7 +379,7 @@ class TestCopilotChatEndpoint:
 
     def test_fallback_rules_engine_rejects_mismatch(self):
         """Fallback engine must also reject mismatched telemetry."""
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post(
                 question="Should I irrigate?",
                 ctx=_SAMPLE_CTX,  # Punjab
@@ -404,7 +404,7 @@ class TestCopilotChatEndpoint:
                 "heat_stress_assessment": "Insufficient data to assess heat stress",
             },
         }
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post(
                 question="Is there severe heat stress in my field?",
                 ctx=ctx_no_heat,
@@ -418,7 +418,7 @@ class TestCopilotChatEndpoint:
 
     def test_waterlogging_guidance_cites_field_inspection(self):
         """Waterlogging queries must emphasize regional indicator limitations and need for field inspection."""
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post(
                 question="Assess excess rainfall and waterlogging risk for my field.",
                 ctx=_SAMPLE_CTX,
@@ -443,7 +443,7 @@ class TestCopilotChatEndpoint:
                 "dry_stress_pct": 0.0,
             },
         }
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post(
                 question="What is the soil moisture condition?",
                 ctx=ctx_adequate,
@@ -467,7 +467,7 @@ class TestCopilotChatEndpoint:
                 "vpd_status": "evaluated",
             },
         }
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post(
                 question="What is the atmospheric dryness and VPD?",
                 ctx=ctx_vpd,
@@ -490,7 +490,7 @@ class TestCopilotChatEndpoint:
                 "vpd_status": "insufficient_data",
             },
         }
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", ""):
+        with patch.object(or_service.settings, "GROQ_API_KEY", ""):
             resp = self._post(
                 question="What is the VPD for this location?",
                 ctx=ctx_no_vpd,
@@ -543,7 +543,7 @@ class TestHistoricalComparisonContext:
             "scientific_note": "Heuristic comparison only.",
             "is_demo": False,
         }
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"):
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
@@ -587,8 +587,8 @@ class TestHistoricalComparisonContext:
 
     def test_http_429_retries_and_succeeds(self):
         """Transient provider throttling is retried before returning a fallback."""
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"), \
-             patch.object(or_service.settings, "OPENROUTER_MAX_RETRIES", 2), \
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"), \
+             patch.object(or_service.settings, "GROQ_MAX_RETRIES", 2), \
              patch("app.services.openrouter.asyncio.sleep", new=AsyncMock()):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
@@ -605,15 +605,15 @@ class TestHistoricalComparisonContext:
 
     def test_http_429_stops_after_configured_retries(self):
         """Persistent provider throttling fails cleanly after the bounded retry budget."""
-        with patch.object(or_service.settings, "OPENROUTER_API_KEY", "sk-or-test-123"), \
-             patch.object(or_service.settings, "OPENROUTER_MAX_RETRIES", 2), \
+        with patch.object(or_service.settings, "GROQ_API_KEY", "sk-or-test-123"), \
+             patch.object(or_service.settings, "GROQ_MAX_RETRIES", 2), \
              patch("app.services.openrouter.asyncio.sleep", new=AsyncMock()):
             mock_client = AsyncMock()
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client.post = AsyncMock(return_value=httpx.Response(429, text="Rate limited"))
             with patch("app.services.openrouter.httpx.AsyncClient", return_value=mock_client):
-                with pytest.raises(or_service.OpenRouterUnavailableError, match="429"):
+                with pytest.raises(or_service.GroqUnavailableError, match="429"):
                     asyncio.run(or_service.openrouter_chat("hello"))
 
         assert mock_client.post.await_count == 3
