@@ -321,8 +321,6 @@ async def openrouter_chat(
 
     headers = {
         "Authorization": f"Bearer {settings.GROQ_API_KEY}",
-        "HTTP-Referer": "https://agroscope-ai.vercel.app",
-        "X-Title": "AGROSCOPE AI",
         "Content-Type": "application/json",
     }
 
