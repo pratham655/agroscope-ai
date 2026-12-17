@@ -1,7 +1,7 @@
 """
-OpenRouter AI service — AGROSCOPE AI Farmer Action Copilot.
+Groq AI service — AGROSCOPE AI Farmer Action Copilot.
 
-All requests to OpenRouter are made server-side only.
+All requests to Groq are made server-side only.
 API credentials are NEVER forwarded to the browser or included in
 any response payload or server logs.
 """
@@ -17,7 +17,7 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-_CHAT_URL = f"{settings.OPENROUTER_BASE_URL}/chat/completions"
+_CHAT_URL = f"{settings.GROQ_BASE_URL}/chat/completions"
 
 # ---------------------------------------------------------------------------
 # System prompt — governs model behaviour
@@ -88,12 +88,12 @@ _SYSTEM_PROMPT = (
 # ---------------------------------------------------------------------------
 # Public exceptions
 # ---------------------------------------------------------------------------
-class OpenRouterKeyMissingError(Exception):
-    """Raised when OPENROUTER_API_KEY is not configured."""
+class GroqKeyMissingError(Exception):
+    """Raised when GROQ_API_KEY is not configured."""
 
 
-class OpenRouterUnavailableError(Exception):
-    """Raised when OpenRouter is unreachable, times out, or returns non-2xx."""
+class GroqUnavailableError(Exception):
+    """Raised when Groq is unreachable, times out, or returns non-2xx."""
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +101,7 @@ class OpenRouterUnavailableError(Exception):
 # ---------------------------------------------------------------------------
 def is_configured() -> bool:
     """Return True if the API key is set (non-empty string)."""
-    return bool(settings.OPENROUTER_API_KEY.strip())
+    return bool(settings.GROQ_API_KEY.strip())
 
 
 def _build_context_block(
@@ -239,7 +239,7 @@ async def openrouter_chat(
     change_detection_context: dict[str, Any] | None = None,
 ) -> str:
     """
-    Send a sanitised question to OpenRouter and return the reply text.
+    Send a sanitised question to Groq and return the reply text.
 
     Parameters
     ----------
@@ -257,13 +257,13 @@ async def openrouter_chat(
 
     Raises
     ------
-    OpenRouterKeyMissingError
-        When OPENROUTER_API_KEY is not set.
-    OpenRouterUnavailableError
+    GroqKeyMissingError
+        When GROQ_API_KEY is not set.
+    GroqUnavailableError
         When the API call fails for any reason.
     """
     if not is_configured():
-        raise OpenRouterKeyMissingError("OPENROUTER_API_KEY is not configured.")
+        raise GroqKeyMissingError("GROQ_API_KEY is not configured.")
 
     messages: list[dict[str, str]] = [
         {"role": "system", "content": _SYSTEM_PROMPT}
@@ -312,25 +312,25 @@ async def openrouter_chat(
     messages.append({"role": "user", "content": question})
 
     payload: dict[str, Any] = {
-        "model": settings.OPENROUTER_MODEL,
+        "model": settings.GROQ_MODEL,
         "messages": messages,
-        "max_tokens": settings.OPENROUTER_MAX_TOKENS,
+        "max_tokens": settings.GROQ_MAX_TOKENS,
         "temperature": 0.3,
         "stream": False,
     }
 
     headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
+        "Authorization": f"Bearer {settings.GROQ_API_KEY}",
         "HTTP-Referer": "https://agroscope-ai.vercel.app",
         "X-Title": "AGROSCOPE AI",
         "Content-Type": "application/json",
     }
 
     try:
-        async with httpx.AsyncClient(timeout=settings.OPENROUTER_TIMEOUT_S) as client:
-            for attempt in range(settings.OPENROUTER_MAX_RETRIES + 1):
+        async with httpx.AsyncClient(timeout=settings.GROQ_TIMEOUT_S) as client:
+            for attempt in range(settings.GROQ_MAX_RETRIES + 1):
                 resp = await client.post(_CHAT_URL, json=payload, headers=headers)
-                if resp.status_code != 429 or attempt >= settings.OPENROUTER_MAX_RETRIES:
+                if resp.status_code != 429 or attempt >= settings.GROQ_MAX_RETRIES:
                     break
 
                 # Respect provider guidance when available; otherwise use bounded
@@ -341,39 +341,39 @@ async def openrouter_chat(
                 except (TypeError, ValueError):
                     delay = min(2 ** attempt, 10.0)
                 logger.info(
-                    "OpenRouter returned 429; retrying attempt %d/%d after %.1fs",
-                    attempt + 1, settings.OPENROUTER_MAX_RETRIES, delay,
+                    "Groq returned 429; retrying attempt %d/%d after %.1fs",
+                    attempt + 1, settings.GROQ_MAX_RETRIES, delay,
                 )
                 await asyncio.sleep(delay)
     except httpx.TimeoutException as exc:
-        logger.warning("OpenRouter timeout: %s", exc)
-        raise OpenRouterUnavailableError("OpenRouter request timed out.") from exc
+        logger.warning("Groq timeout: %s", exc)
+        raise GroqUnavailableError("Groq request timed out.") from exc
     except httpx.RequestError as exc:
-        logger.warning("OpenRouter network error: %s", exc)
-        raise OpenRouterUnavailableError(f"Network error: {exc}") from exc
+        logger.warning("Groq network error: %s", exc)
+        raise GroqUnavailableError(f"Network error: {exc}") from exc
 
     if resp.status_code == 401:
-        logger.warning("OpenRouter 401 — key may be invalid.")
-        raise OpenRouterUnavailableError("OpenRouter authentication failed (401).")
+        logger.warning("Groq 401 — key may be invalid.")
+        raise GroqUnavailableError("Groq authentication failed (401).")
     if resp.status_code == 402:
-        logger.warning("OpenRouter 402 — credits exhausted.")
-        raise OpenRouterUnavailableError("OpenRouter credits exhausted (402).")
+        logger.warning("Groq 402 — credits exhausted.")
+        raise GroqUnavailableError("Groq credits exhausted (402).")
     if resp.status_code == 429:
-        logger.warning("OpenRouter 429 — rate limited.")
-        raise OpenRouterUnavailableError("OpenRouter rate limit reached (429).")
+        logger.warning("Groq 429 — rate limited.")
+        raise GroqUnavailableError("Groq rate limit reached (429).")
     if not resp.is_success:
-        logger.warning("OpenRouter HTTP %d", resp.status_code)
-        raise OpenRouterUnavailableError(f"OpenRouter HTTP {resp.status_code}.")
+        logger.warning("Groq HTTP %d", resp.status_code)
+        raise GroqUnavailableError(f"Groq HTTP {resp.status_code}.")
 
     try:
         data = resp.json()
         reply: str = data["choices"][0]["message"]["content"].strip()
     except (KeyError, IndexError, ValueError) as exc:
-        logger.error("Unexpected OpenRouter response shape: %s", exc)
-        raise OpenRouterUnavailableError("Unexpected response format from OpenRouter.") from exc
+        logger.error("Unexpected Groq response shape: %s", exc)
+        raise GroqUnavailableError("Unexpected response format from Groq.") from exc
 
     # Belt-and-suspenders: strip key if it somehow appears in model output
-    key = settings.OPENROUTER_API_KEY
+    key = settings.GROQ_API_KEY
     if key and key in reply:
         logger.error("API key found in model reply — stripping.")
         reply = "[Response redacted for security.]"
