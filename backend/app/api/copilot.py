@@ -4,7 +4,7 @@ Farmer Action Copilot — POST /api/copilot/chat and GET /api/copilot/status.
 Security model:
   - API key lives in backend/.env only.
   - Key is NEVER echoed in responses, error messages or logs.
-  - Browser never contacts OpenRouter directly.
+  - Browser never contacts Groq directly.
   - Inputs are validated and length-capped before forwarding.
 """
 from __future__ import annotations
@@ -19,8 +19,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import settings
 from app.services.openrouter import (
-    OpenRouterKeyMissingError,
-    OpenRouterUnavailableError,
+    GroqKeyMissingError,
+    GroqUnavailableError,
     is_configured,
     openrouter_chat,
 )
@@ -32,7 +32,7 @@ _MAX_Q_LEN = 1000  # hard cap on user input
 
 _FALLBACK_HEADER = (
     "**AGROSCOPE AI Copilot — Fallback Mode**\n\n"
-    "*The OpenRouter AI engine is currently unavailable. "
+    "*The Groq AI engine is currently unavailable. "
     "The following guidance is generated from the rule-based scientific "
     "pipeline using your NASA POWER field data.*\n"
 )
@@ -104,7 +104,7 @@ async def copilot_status():
     configured = is_configured()
     return CopilotStatusResponse(
         ai_powered=configured,
-        model=settings.OPENROUTER_MODEL if configured else None,
+        model=settings.GROQ_MODEL if configured else None,
         status="ai_active" if configured else "fallback_mode",
     )
 
@@ -202,7 +202,7 @@ async def copilot_chat(body: CopilotChatRequest = Body(...)):
                 location_match=False,
             )
 
-    # 2. Forward to OpenRouter AI or Rule-Based Fallback
+    # 2. Forward to Groq AI or Rule-Based Fallback
     try:
         raw_reply = await openrouter_chat(
             question=body.question,
@@ -215,7 +215,7 @@ async def copilot_chat(body: CopilotChatRequest = Body(...)):
         reply = _validate_and_sanitize_response(raw_reply, body.advisor_context)
         return CopilotChatResponse(
             reply=reply,
-            model=settings.OPENROUTER_MODEL,
+            model=settings.GROQ_MODEL,
             ai_powered=True,
             requested_latitude=body.requested_latitude,
             requested_longitude=body.requested_longitude,
@@ -225,7 +225,7 @@ async def copilot_chat(body: CopilotChatRequest = Body(...)):
             location_match=True,
         )
 
-    except OpenRouterKeyMissingError:
+    except GroqKeyMissingError:
         logger.info("Key not configured — returning rule-based fallback.")
         return CopilotChatResponse(
             reply=_rule_based_fallback(
@@ -237,7 +237,7 @@ async def copilot_chat(body: CopilotChatRequest = Body(...)):
                 change_ctx=change_ctx,
             ),
             ai_powered=False,
-            fallback_reason="OPENROUTER_API_KEY not configured.",
+            fallback_reason="GROQ_API_KEY not configured.",
             requested_latitude=body.requested_latitude,
             requested_longitude=body.requested_longitude,
             canonical_location_label=body.canonical_location_label,
@@ -246,9 +246,9 @@ async def copilot_chat(body: CopilotChatRequest = Body(...)):
             location_match=True,
         )
 
-    except OpenRouterUnavailableError as exc:
+    except GroqUnavailableError as exc:
         safe_msg = _safe_str(exc)
-        logger.warning("OpenRouter unavailable: %s", safe_msg)
+        logger.warning("Groq unavailable: %s", safe_msg)
         return CopilotChatResponse(
             reply=(
                 "**Copilot temporarily unavailable.**\n\n"
@@ -277,7 +277,7 @@ async def copilot_chat(body: CopilotChatRequest = Body(...)):
 def _safe_str(exc: Exception) -> str:
     """Return error string with any API key redacted."""
     msg = str(exc)
-    key = settings.OPENROUTER_API_KEY
+    key = settings.GROQ_API_KEY
     if key and key in msg:
         msg = "[credential redacted]"
     return msg
@@ -561,7 +561,7 @@ def _rule_based_fallback(
 
     lines.append(
         "\n---\n"
-        "*To activate the AI-powered Copilot, set `OPENROUTER_API_KEY` in "
+        "*To activate the AI-powered Copilot, set `GROQ_API_KEY` in "
         "`backend/.env` and restart the backend.*"
     )
     return "\n".join(lines)
